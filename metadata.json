@@ -1,0 +1,6 @@
+{
+  "name": "FlowReader",
+  "description": "A modern gradient-styled e-reader and comic book reader with night mode, custom font sizing, library shelves, offline guest mode, and optional cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

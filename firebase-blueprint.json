@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Synced reader preferences and account metadata for a Folio user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name shown in settings."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["PAPER", "SEPIA", "NIGHT", "AMOLED"],
+          "description": "Active reading surface theme."
+        },
+        "fontFamily": {
+          "type": "string",
+          "enum": ["LITERATA", "NEWSREADER", "INTER"],
+          "description": "Active reading typeface."
+        },
+        "fontSizeSp": {
+          "type": "integer",
+          "description": "Reading font size in sp (13..30)."
+        },
+        "lineHeightScale": {
+          "type": "number",
+          "description": "Line height multiplier (1.2..2.2)."
+        },
+        "marginMode": {
+          "type": "string",
+          "enum": ["NARROW", "BALANCED", "WIDE"],
+          "description": "Reader horizontal margin preset."
+        },
+        "autoCoverDisplay": {
+          "type": "boolean",
+          "description": "Automatically project book cover on foldable outer cover screen while reading."
+        },
+        "comicRtl": {
+          "type": "boolean",
+          "description": "Read comic books right-to-left (manga mode)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "themeMode", "fontFamily", "fontSizeSp", "lineHeightScale", "marginMode", "autoCoverDisplay", "comicRtl", "createdAt", "updatedAt"]
+    },
+    "ReadingProgress": {
+      "title": "ReadingProgress",
+      "description": "Cross-device synced reading progress for a book or comic.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "bookKey": {
+          "type": "string",
+          "description": "Stable book fingerprint or ID matching document ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Book or comic title."
+        },
+        "author": {
+          "type": "string",
+          "description": "Book author or comic creator."
+        },
+        "format": {
+          "type": "string",
+          "enum": ["EPUB", "PDF", "CBZ", "CBT", "TXT", "MD", "FB2", "HTML", "RTF"],
+          "description": "File format."
+        },
+        "shelfId": {
+          "type": "string",
+          "description": "Optional assigned library shelf ID."
+        },
+        "currentChapter": {
+          "type": "integer",
+          "description": "Zero-based chapter index."
+        },
+        "currentPage": {
+          "type": "integer",
+          "description": "Zero-based page index."
+        },
+        "totalPages": {
+          "type": "integer",
+          "description": "Total page count."
+        },
+        "progressPercent": {
+          "type": "number",
+          "description": "Normalized reading progress from 0.0 to 100.0."
+        },
+        "readingStatus": {
+          "type": "string",
+          "enum": ["UNREAD", "READING", "FINISHED"],
+          "description": "Current shelf reading status."
+        },
+        "favorite": {
+          "type": "boolean",
+          "description": "Whether the book is starred."
+        },
+        "lastDeviceName": {
+          "type": "string",
+          "description": "Device model that pushed this reading position."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "First sync timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last progress sync timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "bookKey", "title", "author", "format", "currentChapter", "currentPage", "totalPages", "progressPercent", "readingStatus", "favorite", "lastDeviceName", "createdAt", "updatedAt"]
+    },
+    "Shelf": {
+      "title": "Shelf",
+      "description": "Custom library shelf/collection synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Shelf display name (1..40 chars)."
+        },
+        "colorKey": {
+          "type": "string",
+          "enum": ["AMBER", "SAGE", "SLATE", "TERRACOTTA", "PLUM", "INK"],
+          "description": "Accent palette key for the shelf."
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Order position in the shelves list."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "name", "colorKey", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Saved bookmark position within a book or comic.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "bookKey": {
+          "type": "string",
+          "description": "Parent book key."
+        },
+        "chapterIndex": {
+          "type": "integer",
+          "description": "Zero-based chapter index."
+        },
+        "pageIndex": {
+          "type": "integer",
+          "description": "Zero-based page index."
+        },
+        "label": {
+          "type": "string",
+          "description": "Short label or excerpt snippet (1..160 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "bookKey", "chapterIndex", "pageIndex", "label", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Owner-isolated synced reader preferences and profile."
+    },
+    "/users/{userId}/progress/{bookKey}": {
+      "schema": { "$ref": "ReadingProgress" },
+      "description": "Per-book reading progress synced across phones, foldables, and tablets."
+    },
+    "/users/{userId}/shelves/{shelfId}": {
+      "schema": { "$ref": "Shelf" },
+      "description": "User-organized library shelves."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "Bookmark" },
+      "description": "Saved page and chapter bookmarks."
+    }
+  }
+}
