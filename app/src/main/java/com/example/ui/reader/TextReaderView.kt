@@ -21,37 +21,58 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.sp
+import com.example.data.dictionary.StarDictParser
 import com.example.data.format.FormatParser
 import com.example.foldable.FoldablePosture
 import com.example.foldable.FoldableUiState
 import com.example.model.BookChapter
 import com.example.model.ReaderFontFamily
 import com.example.model.ReaderSettings
+import com.example.model.SelectedWordHit
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LiterataFontFamily
 import com.example.ui.theme.LocalReaderPalette
 import com.example.ui.theme.NewsreaderFontFamily
 import kotlinx.coroutines.yield
+
+private data class ParagraphHitTarget(
+    val text: String,
+    val layout: TextLayoutResult,
+    val rootPos: Offset,
+    val size: IntSize
+)
 
 data class TextPage(
     val chapterIndex: Int,
@@ -328,10 +349,13 @@ fun TextReaderView(
     onPageChange: (chapterIndex: Int, pageIndex: Int, totalPages: Int) -> Unit,
     onToggleChrome: () -> Unit,
     modifier: Modifier = Modifier,
-    onPaginationUpdated: ((List<TextPage>) -> Unit)? = null
+    onPaginationUpdated: ((List<TextPage>) -> Unit)? = null,
+    isDictionaryPopupOpen: Boolean = false,
+    onWordLongPress: ((String) -> Unit)? = null
 ) {
     val palette = LocalReaderPalette.current
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val textMeasurer = rememberTextMeasurer(cacheSize = 256)
 
     val readingFont: FontFamily = when (settings.fontFamily) {
@@ -538,32 +562,61 @@ fun TextReaderView(
             }
         }
 
+        val hitTargets = remember { mutableStateMapOf<String, ParagraphHitTarget>() }
+        var containerRootPos by remember { mutableStateOf(Offset.Zero) }
+        var activeHighlight by remember { mutableStateOf<Pair<String, SelectedWordHit>?>(null) }
+
+        LaunchedEffect(isDictionaryPopupOpen, safePageIdx) {
+            if (!isDictionaryPopupOpen) activeHighlight = null
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(safePageIdx, pages.size, step) {
-                    detectTapGestures { offset ->
-                        val width = size.width.toFloat()
-                        when {
-                            offset.x < width * 0.25f -> {
-                                val prev = (safePageIdx - step).coerceAtLeast(0)
-                                val p = pages.getOrNull(prev)
-                                if (p != null) {
-                                    lastAnchor = p.chapterIndex to p.startCharOffset
-                                    onPageChange(p.chapterIndex, prev, pages.size)
+                .onGloballyPositioned { containerRootPos = it.positionInRoot() }
+                .pointerInput(safePageIdx, pages.size, step, onWordLongPress != null) {
+                    detectTapGestures(
+                        onLongPress = { localOffset ->
+                            val callback = onWordLongPress ?: return@detectTapGestures
+                            val rootOffset = containerRootPos + localOffset
+                            val targetEntry = hitTargets.entries.firstOrNull { (_, target) ->
+                                rootOffset.x >= target.rootPos.x &&
+                                    rootOffset.x <= target.rootPos.x + target.size.width &&
+                                    rootOffset.y >= target.rootPos.y &&
+                                    rootOffset.y <= target.rootPos.y + target.size.height
+                            } ?: return@detectTapGestures
+                            val (hitKey, target) = targetEntry
+                            val paraLocal = rootOffset - target.rootPos
+                            val charIdx = target.layout.getOffsetForPosition(paraLocal)
+                            val wordHit = StarDictParser.extractWordAtOffset(target.text, charIdx)
+                                ?: return@detectTapGestures
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            activeHighlight = hitKey to wordHit
+                            callback(wordHit.word)
+                        },
+                        onTap = { offset ->
+                            val width = size.width.toFloat()
+                            when {
+                                offset.x < width * 0.25f -> {
+                                    val prev = (safePageIdx - step).coerceAtLeast(0)
+                                    val p = pages.getOrNull(prev)
+                                    if (p != null) {
+                                        lastAnchor = p.chapterIndex to p.startCharOffset
+                                        onPageChange(p.chapterIndex, prev, pages.size)
+                                    }
                                 }
-                            }
-                            offset.x > width * 0.75f -> {
-                                val next = (safePageIdx + step).coerceAtMost((pages.size - 1).coerceAtLeast(0))
-                                val p = pages.getOrNull(next)
-                                if (p != null) {
-                                    lastAnchor = p.chapterIndex to p.startCharOffset
-                                    onPageChange(p.chapterIndex, next, pages.size)
+                                offset.x > width * 0.75f -> {
+                                    val next = (safePageIdx + step).coerceAtMost((pages.size - 1).coerceAtLeast(0))
+                                    val p = pages.getOrNull(next)
+                                    if (p != null) {
+                                        lastAnchor = p.chapterIndex to p.startCharOffset
+                                        onPageChange(p.chapterIndex, next, pages.size)
+                                    }
                                 }
+                                else -> onToggleChrome()
                             }
-                            else -> onToggleChrome()
                         }
-                    }
+                    )
                 }
         ) {
             if (useSpread) {
@@ -587,6 +640,8 @@ fun TextReaderView(
                             footerSpacerDp = footerSpacerDp,
                             paragraphSpacingDp = paragraphSpacingDp,
                             headingBottomPaddingDp = headingBottomPaddingDp,
+                            hitTargets = hitTargets,
+                            activeHighlight = activeHighlight,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -622,6 +677,8 @@ fun TextReaderView(
                                 footerSpacerDp = footerSpacerDp,
                                 paragraphSpacingDp = paragraphSpacingDp,
                                 headingBottomPaddingDp = headingBottomPaddingDp,
+                                hitTargets = hitTargets,
+                                activeHighlight = activeHighlight,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -640,6 +697,8 @@ fun TextReaderView(
                         footerSpacerDp = footerSpacerDp,
                         paragraphSpacingDp = paragraphSpacingDp,
                         headingBottomPaddingDp = headingBottomPaddingDp,
+                        hitTargets = hitTargets,
+                        activeHighlight = activeHighlight,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = horizMargin, vertical = verticalPad)
@@ -661,20 +720,26 @@ private fun SingleTextPageColumn(
     footerSpacerDp: Dp,
     paragraphSpacingDp: Dp,
     headingBottomPaddingDp: Dp,
+    hitTargets: MutableMap<String, ParagraphHitTarget>,
+    activeHighlight: Pair<String, SelectedWordHit>?,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalReaderPalette.current
+    val displayChapterTitle = remember(page.chapterTitle) {
+        formatChapterDisplayTitle(page.chapterTitle)
+    }
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-            text = page.chapterTitle.uppercase(),
+            text = displayChapterTitle.uppercase(),
             style = headerLabelStyle,
             color = palette.pageMuted.copy(alpha = 0.65f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("reader_chapter_header")
         )
 
         Spacer(Modifier.height(headerSpacerDp))
@@ -687,9 +752,9 @@ private fun SingleTextPageColumn(
                 .clipToBounds(),
             verticalArrangement = Arrangement.Top
         ) {
-            if (page.isChapterStart && page.chapterTitle.isNotBlank()) {
+            if (page.isChapterStart && displayChapterTitle.isNotBlank()) {
                 Text(
-                    text = page.chapterTitle,
+                    text = displayChapterTitle,
                     style = headingTextStyle,
                     color = palette.pageText,
                     modifier = Modifier.padding(bottom = headingBottomPaddingDp)
@@ -699,12 +764,65 @@ private fun SingleTextPageColumn(
                 if (idx > 0) {
                     Spacer(Modifier.height(paragraphSpacingDp))
                 }
-                Text(
-                    text = para,
-                    style = bodyTextStyle,
-                    color = palette.pageText,
-                    softWrap = true
-                )
+                val hitKey = "${page.chapterIndex}_${page.startCharOffset}_$idx"
+                var layoutRef by remember(hitKey, para) { mutableStateOf<TextLayoutResult?>(null) }
+                var rootPosRef by remember(hitKey) { mutableStateOf(Offset.Zero) }
+                var sizeRef by remember(hitKey) { mutableStateOf(IntSize.Zero) }
+                DisposableEffect(hitKey) {
+                    onDispose { hitTargets.remove(hitKey) }
+                }
+
+                val annotated = remember(para, activeHighlight, hitKey, palette.pageAccent) {
+                    val hl = activeHighlight
+                    if (hl != null && hl.first == hitKey &&
+                        hl.second.start >= 0 && hl.second.end <= para.length
+                    ) {
+                        buildAnnotatedString {
+                            append(para)
+                            addStyle(
+                                style = SpanStyle(background = palette.pageAccent.copy(alpha = 0.25f)),
+                                start = hl.second.start,
+                                end = hl.second.end
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                }
+
+                val textModifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        rootPosRef = coords.positionInRoot()
+                        sizeRef = coords.size
+                        layoutRef?.let {
+                            hitTargets[hitKey] = ParagraphHitTarget(para, it, rootPosRef, sizeRef)
+                        }
+                    }
+                val onLayout: (TextLayoutResult) -> Unit = { result ->
+                    layoutRef = result
+                    hitTargets[hitKey] = ParagraphHitTarget(para, result, rootPosRef, sizeRef)
+                }
+
+                if (annotated != null) {
+                    Text(
+                        text = annotated,
+                        style = bodyTextStyle,
+                        color = palette.pageText,
+                        softWrap = true,
+                        onTextLayout = onLayout,
+                        modifier = textModifier
+                    )
+                } else {
+                    Text(
+                        text = para,
+                        style = bodyTextStyle,
+                        color = palette.pageText,
+                        softWrap = true,
+                        onTextLayout = onLayout,
+                        modifier = textModifier
+                    )
+                }
             }
         }
 
@@ -720,5 +838,26 @@ private fun SingleTextPageColumn(
                 color = palette.pageMuted.copy(alpha = 0.8f)
             )
         }
+    }
+}
+
+private val CHAPTER_NUMBER_REGEX = Regex("""^\d+$""")
+private val CHAPTER_ROMAN_REGEX = Regex(
+    """^(?=[IVXLCDM]+$)M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$""",
+    RegexOption.IGNORE_CASE
+)
+
+/**
+ * Ensures bare numeric or Roman-numeral chapter titles (e.g. "1", "14", "IV") display clearly
+ * as "Chapter 1", "Chapter 14", or "Chapter IV" without double-prefixing descriptive titles.
+ */
+internal fun formatChapterDisplayTitle(rawTitle: String): String {
+    val trimmed = rawTitle.trim()
+    if (trimmed.isEmpty()) return ""
+    val normalized = trimmed.trimEnd('.', ':').trim()
+    return when {
+        CHAPTER_NUMBER_REGEX.matches(normalized) -> "Chapter $normalized"
+        CHAPTER_ROMAN_REGEX.matches(normalized) -> "Chapter ${normalized.uppercase()}"
+        else -> trimmed
     }
 }

@@ -16,8 +16,10 @@ android {
     applicationId = "com.aistudio.folioreader.vkrxpm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 9
-    versionName = "1.4.2"
+    // Versioning rule: see VERSIONING.md.
+    // versionCode increments monotonically per build; authoritative versionName is in version.properties.
+    versionCode = 11
+    versionName = "1.6.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -97,6 +99,52 @@ secrets {
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+
+// Single source of truth for semantic versionName lives in version.properties so automated
+// build-number rewrites to defaultConfig.versionName (e.g. "11.0") cannot break builds or
+// overwrite the app's MAJOR.MINOR.PATCH version. See VERSIONING.md.
+val semanticVersionName: String = providers
+  .fileContents(rootProject.layout.projectDirectory.file("version.properties"))
+  .asText
+  .map { text ->
+    text.lineSequence()
+      .map { it.trim() }
+      .firstOrNull { it.startsWith("versionName=") }
+      ?.substringAfter("=")
+      ?.trim()
+      .orEmpty()
+  }
+  .getOrElse("")
+
+if (semanticVersionName.isNotEmpty()) {
+  android.defaultConfig.versionName = semanticVersionName
+}
+
+abstract class VerifySemanticVersionTask : DefaultTask() {
+  @get:Input
+  abstract val versionName: Property<String>
+
+  @TaskAction
+  fun verify() {
+    val current = versionName.get()
+    val semver = Regex("""^\d+\.\d+\.\d+$""")
+    if (!semver.matches(current)) {
+      error(
+        "Invalid versionName '$current' in version.properties. FlowReader requires semantic " +
+          "versioning (MAJOR.MINOR.PATCH, e.g. 1.5.1). See VERSIONING.md."
+      )
+    }
+  }
+}
+
+val verifySemanticVersion = tasks.register<VerifySemanticVersionTask>("verifySemanticVersion") {
+  description = "Validates that version.properties versionName follows MAJOR.MINOR.PATCH."
+  group = "verification"
+  versionName.set(android.defaultConfig.versionName.orEmpty())
+}
+tasks.matching { it.name == "preBuild" }.configureEach {
+  dependsOn(verifySemanticVersion)
+}
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.

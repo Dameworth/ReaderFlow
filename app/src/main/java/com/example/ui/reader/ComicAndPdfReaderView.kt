@@ -3,6 +3,11 @@ package com.example.ui.reader
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -11,12 +16,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -36,7 +52,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.foldable.FoldableUiState
 import com.example.model.ReaderSettings
@@ -64,7 +83,8 @@ fun ComicReaderView(
     foldableState: FoldableUiState,
     onPageChange: (Int) -> Unit,
     onToggleChrome: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isChromeVisible: Boolean = false
 ) {
     val palette = LocalReaderPalette.current
     var scale by remember { mutableFloatStateOf(1f) }
@@ -216,6 +236,84 @@ fun ComicReaderView(
                         text = "Page image unavailable offline.",
                         color = palette.pageMuted,
                         style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+
+        // Ambient bottom reading progress bar (auto-hides when full reader chrome is open)
+        val displayedEnd = if (useSpread) (safeIdx + 2).coerceAtMost(imagePages.size) else safeIdx + 1
+        val targetFraction = (displayedEnd.toFloat() / imagePages.size.toFloat()).coerceIn(0f, 1f)
+        val animatedFraction by animateFloatAsState(
+            targetValue = targetFraction,
+            label = "comic_progress_fraction"
+        )
+        val progressPercent = (targetFraction * 100f).toInt().coerceIn(0, 100)
+        val pageLabel = if (useSpread && safeIdx + 1 < imagePages.size) {
+            "${safeIdx + 1}–$displayedEnd / ${imagePages.size}"
+        } else {
+            "${safeIdx + 1} / ${imagePages.size}"
+        }
+
+        AnimatedVisibility(
+            visible = !isChromeVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                )
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xCC12100E),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("comic_progress_overlay")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = pageLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.testTag("comic_progress_text")
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.2f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(animatedFraction)
+                                .align(if (settings.comicRtl) Alignment.CenterEnd else Alignment.CenterStart)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.92f))
+                        )
+                    }
+                    Text(
+                        text = "$progressPercent%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.testTag("comic_progress_percent")
                     )
                 }
             }

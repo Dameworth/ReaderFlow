@@ -85,12 +85,14 @@ import com.example.foldable.configureFullScreenCoverWindow
 import com.example.model.BookFormat
 import com.example.model.BookItem
 import com.example.model.BookmarkItem
+import com.example.model.DictionaryLookupState
 import com.example.model.MarginMode
 import com.example.model.ParsedBookContent
 import com.example.model.ReaderFontFamily
 import com.example.model.ReaderSettings
 import com.example.model.ReadingThemeMode
 import com.example.ui.components.CoverDisplayContent
+import com.example.ui.components.DictionaryPopupOverlay
 import com.example.ui.theme.LocalReaderPalette
 import com.example.ui.settings.ThemeSwatchChip
 import com.example.ui.theme.NewsreaderFontFamily
@@ -115,9 +117,16 @@ fun ReaderScreen(
     onToggleCoverScreenHardware: () -> Boolean,
     onSetCoverPreviewVisible: (Boolean) -> Unit,
     onCustomizeCover: () -> Unit,
-    snackbarHostState: SnackbarHostState? = null
+    snackbarHostState: SnackbarHostState? = null,
+    dictionaryState: DictionaryLookupState = DictionaryLookupState.Idle,
+    onWordLongPress: ((String) -> Unit)? = null,
+    onDismissDictionary: () -> Unit = {},
+    onRetryDictionaryOnline: (String) -> Unit = {},
+    onManageDictionaries: () -> Unit = {}
 ) {
-    BackHandler(onBack = onBack)
+    BackHandler(onBack = {
+        if (dictionaryState !is DictionaryLookupState.Idle) onDismissDictionary() else onBack()
+    })
 
     val palette = LocalReaderPalette.current
     var showChrome by remember { mutableStateOf(false) }
@@ -173,7 +182,8 @@ fun ReaderScreen(
                         settings = effectiveSettings,
                         foldableState = foldableState,
                         onPageChange = { page -> onPageChange(0, page, content.imagePages.size.coerceAtLeast(1)) },
-                        onToggleChrome = { showChrome = !showChrome }
+                        onToggleChrome = { showChrome = !showChrome },
+                        isChromeVisible = showChrome
                     )
                 }
                 book.format == BookFormat.PDF && content.pdfFilePath != null -> {
@@ -194,7 +204,9 @@ fun ReaderScreen(
                         foldableState = foldableState,
                         onPageChange = onPageChange,
                         onToggleChrome = { showChrome = !showChrome },
-                        onPaginationUpdated = { measuredTextPages = it }
+                        onPaginationUpdated = { measuredTextPages = it },
+                        isDictionaryPopupOpen = dictionaryState !is DictionaryLookupState.Idle,
+                        onWordLongPress = onWordLongPress
                     )
                 }
             }
@@ -250,6 +262,7 @@ fun ReaderScreen(
                                     ?.firstOrNull { it.index == book.currentChapter }
                                     ?.title
                                     ?.takeIf { it.isNotBlank() }
+                                    ?.let(::formatChapterDisplayTitle)
                             }
                             Text(
                                 text = activeChapterTitle ?: book.format.label,
@@ -432,6 +445,13 @@ fun ReaderScreen(
                     .padding(bottom = if (showChrome) 96.dp else 16.dp)
             )
         }
+
+        DictionaryPopupOverlay(
+            state = dictionaryState,
+            onDismiss = onDismissDictionary,
+            onRetryOnline = onRetryDictionaryOnline,
+            onManageDictionaries = onManageDictionaries
+        )
     }
 
     // Appearance / Font Sizing / Night Mode / Comic Sheet

@@ -59,8 +59,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import android.provider.OpenableColumns
 import com.example.data.FolioRepository
 import com.example.data.cloud.FolioCloudRepository
+import com.example.data.dictionary.DictionaryRepository
 import com.example.data.local.ReaderPreferencesStore
 import com.example.foldable.FoldableController
 import com.example.model.ReadingThemeMode
@@ -68,6 +70,7 @@ import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutFromFolio
 import com.example.ui.components.CoverEditorDialog
+import com.example.ui.components.DictionaryManagerDialog
 import com.example.ui.components.DiscoverBooksDialog
 import com.example.ui.components.LibraryFoldersDialog
 import com.example.ui.components.ReaderTutorialDialog
@@ -176,11 +179,13 @@ private fun FolioRoot(
                             val db = FirebaseFirestore.getInstance(dbId)
                             val cloudRepo = FolioCloudRepository(db)
                             val repo = FolioRepository(app, cloudRepo)
+                            val dictRepo = DictionaryRepository(app)
                             FolioViewModel(
                                 repository = repo,
                                 currentUserId = user?.uid,
                                 userDisplayName = user?.displayName,
-                                userEmail = user?.email
+                                userEmail = user?.email,
+                                dictionaryRepository = dictRepo
                             )
                         }
                     }
@@ -238,10 +243,16 @@ private fun FlowReaderShell(
     val showTutorialDialog by viewModel.showTutorialDialog.collectAsStateWithLifecycle()
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
+    val dictionaryState by viewModel.dictionaryState.collectAsStateWithLifecycle()
+    val installedDictionaries by viewModel.installedDictionaries.collectAsStateWithLifecycle()
+    val cachedDictionaryWordCount by viewModel.cachedDictionaryWordCount.collectAsStateWithLifecycle()
+    val isImportingDictionary by viewModel.isImportingDictionary.collectAsStateWithLifecycle()
+    val dictionaryStatusMessage by viewModel.dictionaryStatusMessage.collectAsStateWithLifecycle()
     val foldableState by foldableController.state.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showLibraryFoldersDialog by remember { mutableStateOf(false) }
+    var showDictionaryManager by remember { mutableStateOf(false) }
     var folderDialogStatusMessage by remember { mutableStateOf<String?>(null) }
 
     val coverPhotoPickerLauncher = rememberLauncherForActivityResult(
@@ -268,6 +279,31 @@ private fun FlowReaderShell(
                 folderDialogStatusMessage = status
             }
             showLibraryFoldersDialog = true
+        }
+    }
+
+    val dictionaryFolderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            viewModel.importDictionaryFolder(treeUri)
+        }
+    }
+
+    val dictionaryArchivePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val displayName = context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+            viewModel.importDictionaryArchive(uri, displayName)
         }
     }
 
@@ -335,7 +371,15 @@ private fun FlowReaderShell(
                     },
                     onSetCoverPreviewVisible = { viewModel.setCoverPreviewVisible(it) },
                     onCustomizeCover = { viewModel.openCoverEditor(activeBook) },
-                    snackbarHostState = snackbarHostState
+                    snackbarHostState = snackbarHostState,
+                    dictionaryState = dictionaryState,
+                    onWordLongPress = { word -> viewModel.lookupWord(word) },
+                    onDismissDictionary = { viewModel.dismissDictionary() },
+                    onRetryDictionaryOnline = { word -> viewModel.lookupWord(word, allowNetwork = true) },
+                    onManageDictionaries = {
+                        viewModel.clearDictionaryStatus()
+                        showDictionaryManager = true
+                    }
                 )
             } else {
                 val openFolderPicker = {
@@ -634,7 +678,12 @@ private fun FlowReaderShell(
                                         selectedFolderCount = libraryFolders.size,
                                         onManageFoldersClick = openLibraryFolders,
                                         isRefreshingFolders = folderImportState.isActive,
-                                        onRefreshFoldersClick = refreshLibraryFolders
+                                        onRefreshFoldersClick = refreshLibraryFolders,
+                                        installedDictionaryCount = installedDictionaries.size,
+                                        onManageDictionariesClick = {
+                                            viewModel.clearDictionaryStatus()
+                                            showDictionaryManager = true
+                                        }
                                     )
                                 }
                             }
@@ -699,6 +748,24 @@ private fun FlowReaderShell(
                         viewModel.selectOnlineCover(candidate)
                     },
                     onResetToGradient = { viewModel.resetCoverToGradient() }
+                )
+            }
+
+            if (showDictionaryManager) {
+                DictionaryManagerDialog(
+                    dictionaries = installedDictionaries,
+                    cachedWordCount = cachedDictionaryWordCount,
+                    isImporting = isImportingDictionary,
+                    statusMessage = dictionaryStatusMessage,
+                    onImportFolderClick = { dictionaryFolderPickerLauncher.launch(null) },
+                    onImportArchiveClick = { dictionaryArchivePickerLauncher.launch(arrayOf("*/*")) },
+                    onToggleEnabled = { id, enabled -> viewModel.toggleDictionaryEnabled(id, enabled) },
+                    onRemoveDictionary = { id -> viewModel.removeDictionary(id) },
+                    onClearCache = { viewModel.clearDictionaryCache() },
+                    onDismiss = {
+                        viewModel.clearDictionaryStatus()
+                        showDictionaryManager = false
+                    }
                 )
             }
         }

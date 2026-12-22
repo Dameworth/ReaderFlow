@@ -473,14 +473,125 @@ class FlowReaderUnitTest {
             "Expected MAJOR.MINOR.PATCH versionName, got ${com.example.model.AppVersionInfo.versionName}",
             semver.matches(com.example.model.AppVersionInfo.versionName)
         )
-        assertTrue(com.example.model.AppVersionInfo.versionCode >= 9)
+        assertTrue(com.example.model.AppVersionInfo.versionCode >= 10)
         assertEquals(
             com.example.model.AppVersionInfo.versionName,
             com.example.model.AppVersionInfo.releaseHistory.first().version
         )
         assertEquals("1.0.0", com.example.model.AppVersionInfo.releaseHistory.last().version)
+        val allVersions = com.example.model.AppVersionInfo.releaseHistory.map { it.version }
         assertTrue(
-            com.example.model.AppVersionInfo.releaseHistory.all { semver.matches(it.version) }
+            "Expected all releaseHistory versions to match MAJOR.MINOR.PATCH",
+            allVersions.all { semver.matches(it) }
+        )
+        assertEquals(
+            "Expected unique version entries in releaseHistory",
+            allVersions.size,
+            allVersions.toSet().size
+        )
+    }
+
+    @Test
+    fun `formatChapterDisplayTitle prefixes bare numbers and Roman numerals only`() {
+        assertEquals("Chapter 1", com.example.ui.reader.formatChapterDisplayTitle("1"))
+        assertEquals("Chapter 14", com.example.ui.reader.formatChapterDisplayTitle(" 14. "))
+        assertEquals("Chapter 3", com.example.ui.reader.formatChapterDisplayTitle("3:"))
+        assertEquals("Chapter IV", com.example.ui.reader.formatChapterDisplayTitle("iv"))
+        assertEquals("Chapter XII", com.example.ui.reader.formatChapterDisplayTitle("XII."))
+        assertEquals("Chapter 2", com.example.ui.reader.formatChapterDisplayTitle("Chapter 2"))
+        assertEquals("Prologue", com.example.ui.reader.formatChapterDisplayTitle("Prologue"))
+        assertEquals("DIM", com.example.ui.reader.formatChapterDisplayTitle("DIM"))
+        assertEquals("", com.example.ui.reader.formatChapterDisplayTitle("   "))
+    }
+
+    @Test
+    fun `StarDictParser extracts clean words around punctuation quotes and em-dashes`() {
+        val sample = "“Harbor-light,” whispered Captain's log—steady 42 knots."
+        assertEquals(
+            "Harbor-light",
+            com.example.data.dictionary.StarDictParser.extractWordAtOffset(sample, 3)?.word
+        )
+        assertEquals(
+            "whispered",
+            com.example.data.dictionary.StarDictParser.extractWordAtOffset(sample, 20)?.word
+        )
+        assertEquals(
+            "steady",
+            com.example.data.dictionary.StarDictParser.extractWordAtOffset(sample, sample.indexOf("steady") + 2)?.word
+        )
+        assertNull(
+            com.example.data.dictionary.StarDictParser.extractWordAtOffset(sample, sample.indexOf("42"))
+        )
+    }
+
+    @Test
+    fun `StarDictParser generates English stem candidates for inflected words`() {
+        val parser = com.example.data.dictionary.StarDictParser
+        assertTrue("run" in parser.candidateLookupWords("running"))
+        assertTrue("study" in parser.candidateLookupWords("studies"))
+        assertTrue("walk" in parser.candidateLookupWords("walked"))
+        assertTrue("hope" in parser.candidateLookupWords("hoping"))
+        assertTrue("happy" in parser.candidateLookupWords("happily"))
+        assertTrue("book" in parser.candidateLookupWords("Book's"))
+    }
+
+    @Test
+    fun `StarDictParser parses ifo index binary lookup and part of speech payload`() {
+        val ifoText = """
+            StarDict's dict ifo file
+            version=2.4.2
+            wordcount=2
+            idxfilesize=25
+            bookname=Mini WordNet
+            sametypesequence=m
+        """.trimIndent()
+        val ifo = com.example.data.dictionary.StarDictParser.parseIfo(ifoText)
+        assertNotNull(ifo)
+        assertEquals("Mini WordNet", ifo!!.bookName)
+        assertEquals(2, ifo.wordCount)
+
+        val def1 = "/ˈlætɪtjuːd/\nn. angular distance north or south.\nv. to chart broadly.".toByteArray(Charsets.UTF_8)
+        val def2 = "(adj.) peaceful and untroubled.".toByteArray(Charsets.UTF_8)
+        val dictFile = java.io.File.createTempFile("test_stardict", ".dict")
+        try {
+            dictFile.writeBytes(def1 + def2)
+            val idxOut = java.io.ByteArrayOutputStream()
+            fun appendIdx(word: String, offset: Int, size: Int) {
+                idxOut.write(word.toByteArray(Charsets.UTF_8))
+                idxOut.write(0)
+                idxOut.write(java.nio.ByteBuffer.allocate(8).putInt(offset).putInt(size).array())
+            }
+            appendIdx("latitude", 0, def1.size)
+            appendIdx("serene", def1.size, def2.size)
+
+            val index = com.example.data.dictionary.StarDictParser.parseIndexBytes(idxOut.toByteArray(), 32)
+            assertEquals(2, index.size)
+
+            val hit = com.example.data.dictionary.StarDictParser.lookupWord("Latitudes", index, dictFile, ifo)
+            assertNotNull(hit)
+            assertEquals("latitude", hit!!.word)
+            assertEquals("/ˈlætɪtjuːd/", hit.phonetic)
+            assertEquals("noun", hit.meanings[0].partOfSpeech)
+            assertEquals("verb", hit.meanings[1].partOfSpeech)
+            assertEquals("Mini WordNet", hit.sourceName)
+            assertEquals(com.example.model.DictionarySourceType.STARDICT, hit.sourceType)
+
+            val adjHit = com.example.data.dictionary.StarDictParser.lookupWord("serene", index, dictFile, ifo)
+            assertEquals("adjective", adjHit!!.meanings.first().partOfSpeech)
+        } finally {
+            dictFile.delete()
+        }
+    }
+
+    @Test
+    fun `FreeDictionaryClient validates HTTPS host safely`() {
+        val client = com.example.data.dictionary.FreeDictionaryClient
+        assertTrue(client.isAllowedUrl("https://api.dictionaryapi.dev/api/v2/entries/en/harbor"))
+        assertFalse(client.isAllowedUrl("http://api.dictionaryapi.dev/api/v2/entries/en/harbor"))
+        assertFalse(client.isAllowedUrl("https://example.org/api/v2/entries/en/harbor"))
+        assertEquals(
+            "https://api.dictionaryapi.dev/api/v2/entries/en/sea%20glass",
+            client.buildLookupUrl(" Sea Glass ")
         )
     }
 }

@@ -8,6 +8,7 @@ import com.example.data.FolioRepository
 import com.example.data.FolderFileOutcomeStatus
 import com.example.data.catalog.GutendexBook
 import com.example.data.cover.CoverCandidate
+import com.example.data.dictionary.DictionaryRepository
 import com.example.data.format.ImportResult
 import com.example.data.format.ScannedBookFile
 import com.example.data.local.SelectedLibraryFolder
@@ -15,6 +16,8 @@ import com.example.model.BookEntity
 import com.example.model.BookFormat
 import com.example.model.BookItem
 import com.example.model.BookmarkItem
+import com.example.model.DictionaryLookupState
+import com.example.model.InstalledDictionary
 import com.example.model.LibraryContentType
 import com.example.model.LibraryFilter
 import com.example.model.LibraryFilterState
@@ -105,7 +108,8 @@ class FolioViewModel(
     private val repository: FolioRepository,
     private val currentUserId: String?,
     private val userDisplayName: String?,
-    val userEmail: String?
+    val userEmail: String?,
+    private val dictionaryRepository: DictionaryRepository? = null
 ) : ViewModel() {
 
     val isSignedIn: Boolean get() = !currentUserId.isNullOrBlank()
@@ -185,6 +189,23 @@ class FolioViewModel(
         .map { books -> normalizeCategories(books.flatMap { it.categories }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    private val _dictionaryState = MutableStateFlow<DictionaryLookupState>(DictionaryLookupState.Idle)
+    val dictionaryState: StateFlow<DictionaryLookupState> = _dictionaryState.asStateFlow()
+
+    val installedDictionaries: StateFlow<List<InstalledDictionary>> =
+        dictionaryRepository?.dictionaries ?: MutableStateFlow(emptyList())
+
+    val cachedDictionaryWordCount: StateFlow<Int> =
+        dictionaryRepository?.cachedWordCount ?: MutableStateFlow(0)
+
+    private val _isImportingDictionary = MutableStateFlow(false)
+    val isImportingDictionary: StateFlow<Boolean> = _isImportingDictionary.asStateFlow()
+
+    private val _dictionaryStatusMessage = MutableStateFlow<String?>(null)
+    val dictionaryStatusMessage: StateFlow<String?> = _dictionaryStatusMessage.asStateFlow()
+
+    private var dictionaryLookupJob: Job? = null
+
     val filteredBooks: StateFlow<List<BookItem>> = combine(
         allBooks,
         searchQuery,
@@ -217,6 +238,7 @@ class FolioViewModel(
     init {
         viewModelScope.launch {
             repository.removeIncludedStarterContent()
+            dictionaryRepository?.ensureInitialized()
             refreshStorageSize()
         }
         viewModelScope.launch {
@@ -788,6 +810,7 @@ class FolioViewModel(
         val active = _readerSession.value.book
         progressPersistJob?.cancel()
         progressPersistJob = null
+        dismissDictionary()
         if (active != null) {
             viewModelScope.launch {
                 repository.updateProgress(active.bookKey, active.currentChapter, active.currentPage, active.totalPages)
@@ -951,6 +974,83 @@ class FolioViewModel(
             _offlineBytes.value = remainingBytes
             val mb = String.format(Locale.ROOT, "%.1f MB", freed / (1024.0 * 1024.0))
             _bannerMessage.value = "Cleared comic image cache ($mb freed)"
+        }
+    }
+
+    fun lookupWord(word: String, allowNetwork: Boolean = true) {
+        val dictRepo = dictionaryRepository ?: return
+        val cleaned = word.trim()
+        if (cleaned.isEmpty()) return
+        dictionaryLookupJob?.cancel()
+        _dictionaryState.value = DictionaryLookupState.Loading(cleaned)
+        dictionaryLookupJob = viewModelScope.launch {
+            val result = dictRepo.lookup(cleaned, allowNetwork = allowNetwork)
+            _dictionaryState.value = result
+        }
+    }
+
+    fun dismissDictionary() {
+        dictionaryLookupJob?.cancel()
+        dictionaryLookupJob = null
+        _dictionaryState.value = DictionaryLookupState.Idle
+    }
+
+    fun clearDictionaryStatus() {
+        _dictionaryStatusMessage.value = null
+    }
+
+    fun importDictionaryFolder(treeUri: Uri) {
+        val dictRepo = dictionaryRepository ?: return
+        _isImportingDictionary.value = true
+        _dictionaryStatusMessage.value = null
+        viewModelScope.launch {
+            val result = dictRepo.importFromFolderTree(treeUri)
+            _isImportingDictionary.value = false
+            _dictionaryStatusMessage.value = result.fold(
+                onSuccess = { list ->
+                    if (list.size == 1) "Added StarDict dictionary “${list.first().name}”."
+                    else "Added ${list.size} StarDict dictionaries."
+                },
+                onFailure = { it.message ?: "Could not import StarDict folder." }
+            )
+        }
+    }
+
+    fun importDictionaryArchive(uri: Uri, displayName: String?) {
+        val dictRepo = dictionaryRepository ?: return
+        _isImportingDictionary.value = true
+        _dictionaryStatusMessage.value = null
+        viewModelScope.launch {
+            val result = dictRepo.importFromArchive(uri, displayName)
+            _isImportingDictionary.value = false
+            _dictionaryStatusMessage.value = result.fold(
+                onSuccess = { list ->
+                    if (list.size == 1) "Added StarDict dictionary “${list.first().name}”."
+                    else "Added ${list.size} StarDict dictionaries."
+                },
+                onFailure = { it.message ?: "Could not import StarDict archive." }
+            )
+        }
+    }
+
+    fun toggleDictionaryEnabled(id: String, enabled: Boolean) {
+        val dictRepo = dictionaryRepository ?: return
+        viewModelScope.launch { dictRepo.toggleDictionaryEnabled(id, enabled) }
+    }
+
+    fun removeDictionary(id: String) {
+        val dictRepo = dictionaryRepository ?: return
+        viewModelScope.launch {
+            dictRepo.removeDictionary(id)
+            _dictionaryStatusMessage.value = "Dictionary removed."
+        }
+    }
+
+    fun clearDictionaryCache() {
+        val dictRepo = dictionaryRepository ?: return
+        viewModelScope.launch {
+            dictRepo.clearLookupCache()
+            _dictionaryStatusMessage.value = "Cleared cached definitions."
         }
     }
 

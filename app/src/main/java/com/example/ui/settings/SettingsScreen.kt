@@ -84,7 +84,9 @@ fun SettingsScreen(
     selectedFolderCount: Int = 0,
     onManageFoldersClick: () -> Unit = {},
     isRefreshingFolders: Boolean = false,
-    onRefreshFoldersClick: () -> Unit = {}
+    onRefreshFoldersClick: () -> Unit = {},
+    installedDictionaryCount: Int = 0,
+    onManageDictionariesClick: () -> Unit = {}
 ) {
     val storageMb = String.format(Locale.ROOT, "%.1f MB", offlineBytes / (1024.0 * 1024.0))
     var showVersionHistory by remember { mutableStateOf(false) }
@@ -360,6 +362,57 @@ fun SettingsScreen(
             }
         }
 
+        // Dictionary (Offline StarDict + Free Online Fallback)
+        item {
+            SettingsCard(title = stringResource(R.string.settings_dictionary_title)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = AppIcons.MenuBook,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "StarDict & Free Dictionary",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (installedDictionaryCount > 0) {
+                                "$installedDictionaryCount offline StarDict ${if (installedDictionaryCount == 1) "dictionary" else "dictionaries"} installed · Free online fallback enabled."
+                            } else {
+                                "Long-press any word while reading for instant definitions, noun/verb labels, and offline StarDict support."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onManageDictionariesClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_manage_dictionaries_button")
+                ) {
+                    Icon(AppIcons.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (installedDictionaryCount > 0) {
+                            "Manage dictionaries ($installedDictionaryCount)"
+                        } else {
+                            "Manage dictionaries"
+                        }
+                    )
+                }
+            }
+        }
+
         // Offline Storage Manager
         item {
             SettingsCard(title = "Offline Storage") {
@@ -380,7 +433,7 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Imported EPUB, PDF, CBZ, CBT, FB2, and TXT files stay readable offline.",
+                            text = "Imported books, comics, and documents stay stored locally for offline reading.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -412,6 +465,40 @@ fun SettingsScreen(
                     Icon(AppIcons.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Clear temporary comic cache")
+                }
+            }
+        }
+
+        // Supported File Formats
+        item {
+            SettingsCard(title = stringResource(R.string.settings_supported_formats_title)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_supported_formats_card"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_supported_formats_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SupportedFormatGroup(
+                        label = "E-Books",
+                        formats = listOf("EPUB", "KEPUB", "MOBI", "PRC", "AZW", "AZW3", "KF8", "PDB", "FB2", "FBZ", "FB2.ZIP")
+                    )
+                    SupportedFormatGroup(
+                        label = "Comics",
+                        formats = listOf("CBZ", "CBT", "ZIP", "TAR", "Comic EPUB")
+                    )
+                    SupportedFormatGroup(
+                        label = "Documents & Web",
+                        formats = listOf("PDF", "DOCX", "ODT", "TXT", "MD", "HTML", "RTF")
+                    )
+                    SupportedFormatGroup(
+                        label = "Dictionaries",
+                        formats = listOf("StarDict (.ifo, .idx, .dict, .dict.dz)")
+                    )
                 }
             }
         }
@@ -565,6 +652,40 @@ private fun ReleaseNoteRow(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+private fun SupportedFormatGroup(
+    label: String,
+    formats: List<String>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            formats.forEach { fmt ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Text(
+                        text = fmt,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

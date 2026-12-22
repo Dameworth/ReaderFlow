@@ -13,7 +13,7 @@
     <string name="sign_out">Sign out</string>
     <string name="cover_display_preview">Preview cover</string>
     <string name="auth_tagline">Read books and comics offline on your device or synced across your devices.</string>
-    <string name="auth_feature_formats">EPUB (books &amp; comics), PDF, MOBI, AZW3, CBZ, CBT, FB2, DOCX, ODT &amp; more</string>
+    <string name="auth_feature_formats">Supports almost all e-book, comic, and document file types</string>
     <string name="auth_feature_fold">Balanced reading layouts for any screen size</string>
     <string name="auth_feature_sync">Use offline without an account, or sync with Google</string>
     <string name="empty_library_title">Your reading space is ready</string>
@@ -38,4 +38,14 @@
     <string name="settings_version_history_show">View version history</string>
     <string name="settings_version_history_title">Version history</string>
     <string name="settings_close">Close</string>
+    <string name="cd_close_dictionary">Close dictionary definition</string>
+    <string name="dictionary_loading">Looking up “%1$s”…</string>
+    <string name="dictionary_manage">Dictionaries</string>
+    <string name="dictionary_retry">Retry</string>
+    <string name="dictionary_manager_title">Dictionaries</string>
+    <string name="dictionary_manager_description">Add offline StarDict dictionaries (.ifo, .idx, .dict or .dict.dz) via folder or archive (.zip, .tar.gz). Words not found offline fall back automatically to the free online dictionary.</string>
+    <string name="dictionary_empty_offline">No offline StarDict dictionaries installed yet. Long-press any word while reading to use the free online dictionary, or import a StarDict pack for instant offline lookups.</string>
+    <string name="settings_dictionary_title">Dictionary</string>
+    <string name="settings_supported_formats_title">Supported Formats</string>
+    <string name="settings_supported_formats_subtitle">All imported books, comics, and documents stay readable offline on your device.</string>
 </resources>

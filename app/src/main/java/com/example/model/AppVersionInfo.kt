@@ -14,8 +14,37 @@ object AppVersionInfo {
 
     val formattedVersion: String get() = "Version $versionName (Build $versionCode)"
 
-    /** Retroactive semantic version history ordered newest to oldest. */
+    /**
+     * Semantic version history ordered newest to oldest.
+     * Keep the first entry's [AppReleaseNote.version] in sync with version.properties
+     * (exposed via BuildConfig.VERSION_NAME) per VERSIONING.md.
+     */
     val releaseHistory: List<AppReleaseNote> = listOf(
+        AppReleaseNote(
+            version = "1.6.1",
+            title = "Supported formats guide & cleaner welcome",
+            summary = "Simplified the welcome screen blurb and added a full Supported Formats breakdown in Settings right above App Version."
+        ),
+        AppReleaseNote(
+            version = "1.6.0",
+            title = "Instant dictionary & StarDict support",
+            summary = "Long-press any word while reading for an instant pop-up definition with part-of-speech badges (noun, verb, etc.). Supports offline StarDict (.ifo/.idx/.dict or .dict.dz) packs plus free online fallback and caching."
+        ),
+        AppReleaseNote(
+            version = "1.5.1",
+            title = "Chapter label & comic progress bar",
+            summary = "Prefixed bare numeric and Roman-numeral chapter headers with Chapter, and added a persistent bottom progress pill while reading comics."
+        ),
+        AppReleaseNote(
+            version = "1.5.0",
+            title = "Bookcase rename & folder refresh",
+            summary = "Renamed Shelves to Bookcase throughout the app and added quick refresh buttons to Library, Bookcase, and Settings top bars."
+        ),
+        AppReleaseNote(
+            version = "1.4.3",
+            title = "Empty library copy & changelog dialog",
+            summary = "Simplified the empty library message and moved release history into a scrollable dialog in Settings."
+        ),
         AppReleaseNote(
             version = "1.4.2",
             title = "Semantic versioning & app info",

@@ -1103,4 +1103,255 @@ class FlowReaderUsabilityTest {
         composeRule.onNodeWithTag("settings_refresh_button").performClick()
         assertTrue(settingsRefreshed)
     }
+
+    @Test
+    fun `text reader displays Chapter prefix for numeric chapter titles in top-left header`() {
+        val chapters = listOf(
+            BookChapter(1, "2", listOf("The lighthouse lamp flickered across the gray harbor water."))
+        )
+        composeRule.setContent {
+            FolioTheme(themeMode = ReadingThemeMode.NIGHT) {
+                com.example.ui.reader.TextReaderView(
+                    chapters = chapters,
+                    currentPageIndex = 0,
+                    settings = ReaderSettings(fontSizeSp = 18),
+                    foldableState = FoldableUiState(),
+                    onPageChange = { _, _, _ -> },
+                    onToggleChrome = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reader_chapter_header").assertIsDisplayed()
+        composeRule.onNodeWithText("CHAPTER 2").assertIsDisplayed()
+    }
+
+    @Test
+    fun `comic reader shows bottom progress bar while reading and hides when chrome is visible`() {
+        val pages = List(4) { "/nonexistent/page_$it.jpg" }
+        var showChrome = androidx.compose.runtime.mutableStateOf(false)
+        composeRule.setContent {
+            FolioTheme(themeMode = ReadingThemeMode.NIGHT) {
+                com.example.ui.reader.ComicReaderView(
+                    imagePages = pages,
+                    currentPageIndex = 1,
+                    settings = ReaderSettings(),
+                    foldableState = FoldableUiState(),
+                    onPageChange = {},
+                    onToggleChrome = { showChrome.value = !showChrome.value },
+                    isChromeVisible = showChrome.value
+                )
+            }
+        }
+        composeRule.onNodeWithTag("comic_progress_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("comic_progress_text").assertIsDisplayed()
+        composeRule.onNodeWithText("2 / 4").assertIsDisplayed()
+        composeRule.onNodeWithTag("comic_progress_percent").assertIsDisplayed()
+        composeRule.onNodeWithText("50%").assertIsDisplayed()
+
+        composeRule.runOnIdle { showChrome.value = true }
+        composeRule.mainClock.advanceTimeBy(500L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("comic_progress_overlay").assertDoesNotExist()
+    }
+
+    @Test
+    fun `dictionary popup displays word phonetic part of speech badges and actions`() {
+        var dismissed = false
+        var manageOpened = false
+        val entry = com.example.model.DictionaryEntry(
+            word = "anchor",
+            queriedWord = "anchored",
+            phonetic = "/ˈæŋkər/",
+            meanings = listOf(
+                com.example.model.DictionaryMeaning(
+                    partOfSpeech = "noun",
+                    definitions = listOf("A heavy object used to moor a vessel."),
+                    example = "Drop the anchor before dusk."
+                ),
+                com.example.model.DictionaryMeaning(
+                    partOfSpeech = "verb",
+                    definitions = listOf("Moor firmly with an anchor.")
+                )
+            ),
+            sourceName = "Mini WordNet",
+            sourceType = com.example.model.DictionarySourceType.STARDICT
+        )
+        composeRule.setContent {
+            FolioTheme(themeMode = ReadingThemeMode.NIGHT) {
+                com.example.ui.components.DictionaryPopupOverlay(
+                    state = com.example.model.DictionaryLookupState.Found(entry),
+                    onDismiss = { dismissed = true },
+                    onRetryOnline = {},
+                    onManageDictionaries = { manageOpened = true }
+                )
+            }
+        }
+        composeRule.onNodeWithTag("dictionary_popup").assertIsDisplayed()
+        composeRule.onNodeWithText("anchor").assertIsDisplayed()
+        composeRule.onNodeWithText("/ˈæŋkər/").assertIsDisplayed()
+        composeRule.onNodeWithText("NOUN").assertIsDisplayed()
+        composeRule.onNodeWithText("VERB").assertIsDisplayed()
+        composeRule.onNodeWithText("Matched from “anchored”").assertIsDisplayed()
+        composeRule.onNodeWithTag("dictionary_manage_button").performClick()
+        assertTrue(manageOpened)
+        composeRule.onNodeWithTag("dictionary_close_button").performClick()
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun `dictionary manager dialog shows installed StarDict packs and triggers actions`() {
+        var folderImport = false
+        var archiveImport = false
+        var clearedCache = false
+        var removedId: String? = null
+        val pack = com.example.model.InstalledDictionary(
+            id = "sd_1",
+            name = "WordNet English",
+            wordCount = 147306,
+            sizeBytes = 12L * 1024L * 1024L,
+            directoryPath = "/tmp/sd_1",
+            enabled = true,
+            isDictZip = true
+        )
+        composeRule.setContent {
+            FolioTheme(themeMode = ReadingThemeMode.NIGHT) {
+                com.example.ui.components.DictionaryManagerDialog(
+                    dictionaries = listOf(pack),
+                    cachedWordCount = 5,
+                    isImporting = false,
+                    statusMessage = null,
+                    onImportFolderClick = { folderImport = true },
+                    onImportArchiveClick = { archiveImport = true },
+                    onToggleEnabled = { _, _ -> },
+                    onRemoveDictionary = { removedId = it },
+                    onClearCache = { clearedCache = true },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("WordNet English").assertIsDisplayed()
+        composeRule.onNodeWithText("147306 entries · 12.0 MB · dictzip").assertIsDisplayed()
+        composeRule.onNodeWithTag("dictionary_import_folder_button").performClick()
+        assertTrue(folderImport)
+        composeRule.onNodeWithTag("dictionary_import_archive_button").performClick()
+        assertTrue(archiveImport)
+        composeRule.onNodeWithTag("dictionary_clear_cache_button").performClick()
+        assertTrue(clearedCache)
+        composeRule.onNodeWithTag("dictionary_remove_sd_1").performClick()
+        assertEquals("sd_1", removedId)
+    }
+
+    @Test
+    fun `settings displays dictionary section and opens manager callback`() {
+        var opened = false
+        composeRule.setContent {
+            FolioTheme(themeMode = ReadingThemeMode.NIGHT) {
+                SettingsScreen(
+                    isSignedIn = false,
+                    userEmail = null,
+                    settings = ReaderSettings(),
+                    syncFeedback = SyncFeedback(),
+                    pendingSyncCount = 0,
+                    offlineBytes = 0L,
+                    foldableState = FoldableUiState(),
+                    onUpdateSettings = {},
+                    onSyncNow = {},
+                    onSignInWithGoogle = {},
+                    onClearComicCache = {},
+                    onPreviewCoverScreen = {},
+                    onSignOut = {},
+                    installedDictionaryCount = 1,
+                    onManageDictionariesClick = { opened = true }
+                )
+            }
+        }
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("settings_manage_dictionaries_button"))
+        composeRule.onNodeWithText("StarDict & Free Dictionary").assertIsDisplayed()
+        composeRule.onNodeWithText("Manage dictionaries (1)").assertIsDisplayed().performClick()
+        assertTrue(opened)
+    }
+
+    @Test
+    fun `FreeDictionaryClient parses real JSON response with parts of speech and examples`() {
+        val json = """
+            [
+              {
+                "word": "harbor",
+                "phonetic": "/ˈhɑːbə/",
+                "meanings": [
+                  {
+                    "partOfSpeech": "noun",
+                    "definitions": [
+                      {
+                        "definition": "A place on the coast where vessels may find shelter.",
+                        "example": "The ship returned safely to the harbor."
+                      }
+                    ]
+                  },
+                  {
+                    "partOfSpeech": "verb",
+                    "definitions": [
+                      { "definition": "Keep a thought or feeling secretly in one's mind." }
+                    ]
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val entry = com.example.data.dictionary.FreeDictionaryClient.parseJsonResponse(json, "harbors")
+        assertTrue(entry != null)
+        assertEquals("harbor", entry!!.word)
+        assertEquals("harbors", entry.queriedWord)
+        assertEquals("/ˈhɑːbə/", entry.phonetic)
+        assertEquals(listOf("noun", "verb"), entry.meanings.map { it.partOfSpeech })
+        assertEquals("The ship returned safely to the harbor.", entry.meanings.first().example)
+    }
+
+    @Test
+    fun `auth landing screen uses concise blurb instead of listing all file types`() {
+        composeRule.setContent {
+            FolioTheme(themeMode = ReadingThemeMode.NIGHT) {
+                com.example.ui.auth.AuthScreen(
+                    onContinueOffline = {},
+                    onAuthSuccess = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Supports almost all e-book, comic, and document file types")
+            .assertIsDisplayed()
+        composeRule.onAllNodesWithText("KEPUB", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("DOCX", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `settings displays Supported Formats card with grouped formats above App Version`() {
+        composeRule.setContent {
+            FolioTheme(themeMode = ReadingThemeMode.NIGHT) {
+                SettingsScreen(
+                    isSignedIn = false,
+                    userEmail = null,
+                    settings = ReaderSettings(),
+                    syncFeedback = SyncFeedback(),
+                    pendingSyncCount = 0,
+                    offlineBytes = 0L,
+                    foldableState = FoldableUiState(),
+                    onUpdateSettings = {},
+                    onSyncNow = {},
+                    onSignInWithGoogle = {},
+                    onClearComicCache = {},
+                    onPreviewCoverScreen = {},
+                    onSignOut = {}
+                )
+            }
+        }
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("settings_supported_formats_card"))
+        composeRule.onNodeWithText("SUPPORTED FORMATS").assertIsDisplayed()
+        composeRule.onNodeWithText("E-Books").assertIsDisplayed()
+        composeRule.onNodeWithText("MOBI").assertIsDisplayed()
+        composeRule.onNodeWithText("Comic EPUB").assertIsDisplayed()
+        composeRule.onNodeWithText("DOCX").assertIsDisplayed()
+        composeRule.onNodeWithText("StarDict (.ifo, .idx, .dict, .dict.dz)").assertIsDisplayed()
+    }
 }
